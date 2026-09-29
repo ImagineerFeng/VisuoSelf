@@ -17,6 +17,7 @@ from source.dataset_io import (  # noqa: E402
 )
 from source.logic_audit import LOGIC_AUDIT_PROTOCOL_VERSION  # noqa: E402
 from source.logic_audit_metrics import summarize_logic_audit  # noqa: E402
+from scripts.summarize_offline_results import load_combined_results  # noqa: E402
 
 
 def parse_args():
@@ -30,8 +31,16 @@ def parse_args():
     parser.add_argument("--base-results", type=Path, required=True)
     parser.add_argument("--audit-results", type=Path, required=True)
     parser.add_argument("--model", required=True)
+    parser.add_argument("--retry-invalid", action="store_true")
+    parser.add_argument("--retry-results", type=Path, default=None)
+    parser.add_argument("--retry-protocol", default=None)
     parser.add_argument("--output", type=Path, default=None)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.retry_invalid != (args.retry_results is not None):
+        parser.error("--retry-invalid and --retry-results must be used together")
+    if args.retry_protocol is not None and not args.retry_invalid:
+        parser.error("--retry-protocol requires --retry-invalid")
+    return args
 
 
 def _load_base_results(root, model, dataset_name, dataset_hash):
@@ -64,7 +73,10 @@ def _load_base_results(root, model, dataset_name, dataset_hash):
     return rows
 
 
-def _load_audit_results(root, model, dataset_name, dataset_hash):
+def _load_audit_results(
+    root, model, dataset_name, dataset_hash,
+    base_protocol_version=EVALUATION_PROTOCOL_VERSION,
+):
     rows = []
     for path in Path(root).glob("**/*.json"):
         try:
@@ -89,7 +101,7 @@ def _load_audit_results(root, model, dataset_name, dataset_hash):
             and row["dataset_name"] == dataset_name
             and row["dataset_content_sha256"] == dataset_hash
             and row["base_evaluation_protocol_version"]
-            == EVALUATION_PROTOCOL_VERSION
+            == base_protocol_version
             and row["logic_audit_protocol_version"]
             == LOGIC_AUDIT_PROTOCOL_VERSION
         ):
@@ -117,15 +129,35 @@ def main():
     manifest_ids = {
         row["episode_id"] for row in load_manifest(args.dataset)
     }
-    base_rows = _load_base_results(
-        args.base_results,
-        args.model,
-        dataset_name,
-        dataset_hash,
-    )
+    if args.retry_invalid:
+        combined_rows, _ = load_combined_results(
+            args.base_results, args.retry_results, args.dataset,
+            retry_protocol=args.retry_protocol,
+        )
+        base_rows = [
+            row for row in combined_rows if row["model"] == args.model
+        ]
+        protocols = {
+            row["evaluation_protocol_version"] for row in base_rows
+        }
+        if len(protocols) != 1:
+            raise SystemExit(
+                f"Expected one retry protocol for {args.model}; found {protocols}"
+            )
+        base_protocol_version = protocols.pop()
+        if base_protocol_version == EVALUATION_PROTOCOL_VERSION:
+            raise SystemExit(f"No retry results found for {args.model}.")
+    else:
+        base_rows = _load_base_results(
+            args.base_results,
+            args.model,
+            dataset_name,
+            dataset_hash,
+        )
+        base_protocol_version = EVALUATION_PROTOCOL_VERSION
     if not base_rows:
         raise SystemExit(
-            f"No {EVALUATION_PROTOCOL_VERSION} ordinary results for {args.model} "
+            f"No {base_protocol_version} ordinary results for {args.model} "
             f"under {args.base_results}"
         )
     base_ids = [row["episode_id"] for row in base_rows]
@@ -146,6 +178,7 @@ def main():
         args.model,
         dataset_name,
         dataset_hash,
+        base_protocol_version=base_protocol_version,
     )
 
     base_groups = defaultdict(list)
@@ -204,6 +237,10 @@ def main():
 
     report = {
         "created_at": utc_timestamp(),
+        "summary_type": (
+            "original_valid_plus_latest_retry_logic_audit"
+            if args.retry_invalid else "original_logic_audit"
+        ),
         "groups": groups,
         "overall": overall,
     }

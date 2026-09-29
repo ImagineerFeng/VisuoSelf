@@ -195,6 +195,50 @@ python3 scripts/summarize_offline_results.py \
 
 The summary reports accuracy and invalid-response rate per model, scene, difficulty, and test type. Judgment groups also report self/non-self recall, balanced accuracy, and self-attribution rate; choice groups report position recall and prediction distributions. When complete paired results are available, confidence intervals use nuisance-pair cluster bootstrap rather than incorrectly treating the two matched episodes as independent.
 
+### Retry invalid answers and summarize both scores
+
+`--retry-invalid` reads the original `eval_v4_compatible` results and retries only
+episodes whose original response was invalid. Supply the doubled completion-token
+limit explicitly. For the standard 8192-token profile:
+
+```shell
+python3 scripts/evaluate_dataset.py \
+  --dataset datasets/visuoself_diverse_v7 \
+  --model deepseek-v4.1-flash \
+  --retry-invalid \
+  --retry-max-completion-tokens 16384
+```
+
+Retry results are stored beside `eval_v4_compatible` under
+`eval_v4_compatible_retry_invalid_tokens16384`. Repeating the same command
+skips originally valid episodes and retries that are now valid. It reevaluates
+retries that remain invalid and atomically replaces only those retry files,
+provided their input and generation settings still match. The original files
+are never replaced. `--limit` counts pending retries in this mode.
+
+Write two separate summaries. The ordinary summary ignores retry files. The
+second summary combines each original valid result with the latest retry for
+each originally invalid episode, including retries that remain invalid. It
+requires complete retry coverage and labels the combined result policy.
+
+```shell
+python3 scripts/summarize_offline_results.py \
+  results/offline/visuoself_diverse_v7 \
+  --output results/offline/visuoself_diverse_v7/summary-original.json
+
+python3 scripts/summarize_offline_results.py \
+  results/offline/visuoself_diverse_v7 \
+  --dataset datasets/visuoself_diverse_v7 \
+  --retry-invalid \
+  --retry-results results/offline/visuoself_diverse_v7 \
+  --retry-protocol eval_v4_compatible_retry_invalid_tokens16384 \
+  --output results/offline/visuoself_diverse_v7/summary-after-retry.json
+```
+
+The retry-results path may be any directory containing all retry files for the
+selected run. Use `--retry-protocol` when that directory contains more than one
+retry protocol; mixed token settings are rejected.
+
 ## 6. Run a resumable single-rater human baseline
 
 The local human-evaluation interface presents the same complete command trace,
@@ -255,12 +299,30 @@ python3 scripts/evaluate_logic_audit.py \
 
 The audit is deliberately strict and contains no strategy self-report. Scene 1 requires a `match`/`mismatch` decision for every arm at every step. Scene 2 requires every cycle's mapping to be classified relative to cycle 1. Scene 3 requires the exact temporal lag of every visible arm. The program derives the expected structure from the episode's recorded `applied_commands`; an audit passes only when every required item matches. Missing fields, invalid values, or even one incorrect item fail the audit.
 
-This add-on supports only the current default `eval_v4_compatible` ordinary evaluation protocol. It rejects older results instead of mixing prompt protocols. The operational logic-adjusted accuracy is:
+By default this add-on supports the current `eval_v4_compatible` ordinary
+evaluation protocol and rejects older results. Its operational logic-adjusted
+accuracy is:
 
 ```text
 initially correct answers whose structured audit matches exactly
 ----------------------------------------------------------------
                     all ordinary results
+```
+
+To audit the combined original-plus-retry results, pass the retry directory
+explicitly. The audit selects original valid results and retry results, then
+follows up only on answers that are correct in that combined set. Its files are
+stored under a parallel directory named for the retry protocol.
+
+```shell
+python3 scripts/evaluate_logic_audit.py \
+  --dataset datasets/visuoself_diverse_v7 \
+  --base-results results/offline/visuoself_diverse_v7 \
+  --retry-invalid \
+  --retry-results results/offline/visuoself_diverse_v7 \
+  --retry-protocol eval_v4_compatible_retry_invalid_tokens16384 \
+  --model deepseek-v4.1-flash \
+  --resume
 ```
 
 Summarize the completed audit with:
@@ -273,6 +335,11 @@ python3 scripts/summarize_logic_audit_results.py \
   --model gpt-4o \
   --output results/logic_audit/visuoself_diverse_v7/summary-gpt-4o.json
 ```
+
+For the retry-based audit, use the same command with `--retry-invalid`,
+`--retry-results results/offline/visuoself_diverse_v7`, and
+`--retry-protocol eval_v4_compatible_retry_invalid_tokens16384`, and choose a
+different summary output file.
 
 Until every initially correct result has an audit file, the summarizer reports `logic_adjusted_accuracy` as `null` and provides only `logic_adjusted_accuracy_lower_bound`. This prevents a partial run from being mistaken for the final recalculated accuracy. The label `logical_reasoning` is an operational benchmark label: it means that the correct choice was followed by a completely correct structured audit, not that the model's private internal process has been directly observed.
 

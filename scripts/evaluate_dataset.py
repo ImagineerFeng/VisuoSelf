@@ -35,9 +35,11 @@ from source.dataset_io import (  # noqa: E402
     load_episode,
     load_json,
     load_manifest,
+    sha256_file,
     utc_timestamp,
     validate_dataset,
 )
+from source.retry_results import retry_protocol_version  # noqa: E402
 
 
 def parse_args():
@@ -88,6 +90,17 @@ def parse_args():
     )
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--retry-invalid",
+        action="store_true",
+        help="Retry original invalid results and retry results that remain invalid.",
+    )
+    parser.add_argument(
+        "--retry-max-completion-tokens",
+        type=int,
+        default=None,
+        help="Explicit doubled token limit required with --retry-invalid.",
+    )
     parser.add_argument("--verify-checksums", action="store_true")
     parser.add_argument("--random-seed", type=int, default=0)
     args = parser.parse_args()
@@ -95,6 +108,15 @@ def parse_args():
         parser.error("--max-image-history must be -1 or non-negative")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.retry_invalid != (args.retry_max_completion_tokens is not None):
+        parser.error(
+            "--retry-invalid and --retry-max-completion-tokens must be used together"
+        )
+    if args.retry_max_completion_tokens is not None:
+        if args.retry_max_completion_tokens < 1:
+            parser.error("--retry-max-completion-tokens must be positive")
+        if args.model == "random":
+            parser.error("The random baseline cannot use a retry token limit")
     return args
 
 
@@ -251,6 +273,136 @@ def evaluate_one(
     }
 
 
+def check_result_metadata(path, result, expected):
+    mismatches = [
+        field for field, value in expected.items() if result.get(field) != value
+    ]
+    if mismatches:
+        raise ValueError(
+            f"Result metadata mismatch ({', '.join(mismatches)}): {path}"
+        )
+
+
+def retry_invalid_results(args, dataset_root, metadata, summaries, identifier):
+    base_protocol = identifier.evaluation_protocol_version
+    base_parameters = dict(identifier.generation_parameters)
+    base_token_limit = base_parameters["max_completion_tokens"]
+    if args.retry_max_completion_tokens != 2 * base_token_limit:
+        raise ValueError(
+            "Retry token limit must be exactly double the original limit "
+            f"({2 * base_token_limit})."
+        )
+    retry_parameters = {
+        **base_parameters,
+        "max_completion_tokens": args.retry_max_completion_tokens,
+    }
+    retry_protocol = retry_protocol_version(
+        base_protocol, args.retry_max_completion_tokens,
+    )
+
+    pending = []
+    outcomes = Counter()
+    for summary in summaries:
+        original_path = result_path(
+            args.output, metadata, args.model, summary,
+            protocol_version=base_protocol,
+        )
+        if not original_path.is_file():
+            raise FileNotFoundError(
+                f"Original result is required for retry: {original_path}"
+            )
+        original = load_json(original_path)
+        check_result_metadata(
+            original_path,
+            original,
+            {
+                "dataset_content_sha256": metadata["content_sha256"],
+                "episode_id": summary["episode_id"],
+                "episode_signature": summary["episode_signature"],
+                "model": args.model,
+                "evaluation_protocol_version": base_protocol,
+                "decoding_profile": identifier.decoding_profile,
+                "generation_parameters": base_parameters,
+                "difficulty_level": int(summary["difficulty_level"]),
+                "test_type": summary["test_type"],
+                "scenario": summary["scenario"],
+            },
+        )
+        if not isinstance(original.get("valid"), bool):
+            raise ValueError(f"Original result has non-boolean valid: {original_path}")
+        retry_path = result_path(
+            args.output, metadata, args.model, summary,
+            protocol_version=retry_protocol,
+        )
+        if original["valid"]:
+            if retry_path.is_file():
+                raise ValueError(
+                    f"Retry exists for an originally valid result: {retry_path}"
+                )
+            outcomes["original_valid"] += 1
+            continue
+
+        original_hash = sha256_file(original_path)
+        previous = None
+        if retry_path.is_file():
+            previous = load_json(retry_path)
+            check_result_metadata(
+                retry_path,
+                previous,
+                {
+                    "dataset_content_sha256": metadata["content_sha256"],
+                    "episode_id": summary["episode_id"],
+                    "episode_signature": summary["episode_signature"],
+                    "model": args.model,
+                    "evaluation_protocol_version": retry_protocol,
+                    "decoding_profile": identifier.decoding_profile,
+                    "generation_parameters": retry_parameters,
+                    "api_endpoint": sanitized_api_endpoint(args.model),
+                    "input_content_sha256": original["input_content_sha256"],
+                    "retry_of_protocol_version": base_protocol,
+                    "retry_of_result_sha256": original_hash,
+                },
+            )
+            if not isinstance(previous.get("valid"), bool):
+                raise ValueError(f"Retry result has non-boolean valid: {retry_path}")
+            if previous["valid"]:
+                outcomes["retry_already_valid"] += 1
+                continue
+        pending.append((summary, original, retry_path, original_hash, previous))
+
+    if args.limit is not None:
+        pending = pending[: args.limit]
+    identifier.generation_parameters = retry_parameters
+    identifier.evaluation_protocol_version = retry_protocol
+    total = len(pending)
+    for current, (summary, original, retry_path, original_hash, previous) in enumerate(
+        pending, start=1,
+    ):
+        record = load_episode(dataset_root, summary)
+        content_items = build_episode_content(
+            record, args.max_image_history, dataset_root,
+        )
+        if content_sha256(content_items) != original["input_content_sha256"]:
+            raise ValueError(
+                f"Original input hash mismatch: {summary['episode_id']}"
+            )
+        print(
+            f"[{current}/{total}] retrying {summary['episode_id']}", flush=True,
+        )
+        result = evaluate_one(
+            identifier, record, content_items, metadata, args.model,
+        )
+        result["retry_of_protocol_version"] = base_protocol
+        result["retry_of_result_sha256"] = original_hash
+        result["retry_attempt"] = (
+            int(previous.get("retry_attempt", 1)) + 1 if previous else 1
+        )
+        atomic_write_json(retry_path, result)
+        outcomes["retried"] += 1
+        outcomes["retry_valid" if result["valid"] else "retry_invalid"] += 1
+    print(json.dumps(dict(outcomes), indent=2, sort_keys=True))
+
+
 def main():
     args = parse_args()
     dataset_root = args.dataset.resolve()
@@ -289,7 +441,7 @@ def main():
             row for row in rows
             if row.get("test_type") in selected_test_types
         ]
-    if args.limit is not None:
+    if args.limit is not None and not args.retry_invalid:
         rows = rows[: args.limit]
 
     random.seed(args.random_seed)
@@ -297,6 +449,9 @@ def main():
         args.model,
         decoding_profile=args.decoding_profile,
     )
+    if args.retry_invalid:
+        retry_invalid_results(args, dataset_root, metadata, rows, identifier)
+        return
     outcomes = Counter()
     total = len(rows)
     current = 0

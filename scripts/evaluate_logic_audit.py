@@ -34,6 +34,10 @@ from source.logic_audit import (  # noqa: E402
     score_logic_audit,
 )
 from source.preprocess import TEST_TYPES  # noqa: E402
+from source.retry_results import (  # noqa: E402
+    combine_results,
+    load_result_files,
+)
 
 
 def parse_args():
@@ -45,6 +49,18 @@ def parse_args():
     )
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--base-results", type=Path, required=True)
+    parser.add_argument(
+        "--retry-invalid",
+        action="store_true",
+        help="Audit original valid answers plus results of invalid-answer retries.",
+    )
+    parser.add_argument(
+        "--retry-results",
+        type=Path,
+        default=None,
+        help="User-selected directory containing invalid-answer retry results.",
+    )
+    parser.add_argument("--retry-protocol", default=None)
     parser.add_argument("--model", required=True)
     parser.add_argument(
         "--output",
@@ -94,6 +110,10 @@ def parse_args():
         parser.error("--limit must be positive")
     if args.audit_max_completion_tokens < 1:
         parser.error("--audit-max-completion-tokens must be positive")
+    if args.retry_invalid != (args.retry_results is not None):
+        parser.error("--retry-invalid and --retry-results must be used together")
+    if args.retry_protocol is not None and not args.retry_invalid:
+        parser.error("--retry-protocol requires --retry-invalid")
     return args
 
 
@@ -138,14 +158,38 @@ def load_base_results(root, model, dataset_name, dataset_hash):
     return matches
 
 
-def logic_audit_result_path(output_root, metadata, model, record):
+def load_effective_base_results(
+    base_root, retry_root, model, dataset_name, dataset_hash,
+    retry_protocol=None,
+):
+    originals = load_result_files(
+        base_root, dataset_name, dataset_hash,
+        protocol=EVALUATION_PROTOCOL_VERSION, model=model,
+    )
+    retries = load_result_files(
+        retry_root, dataset_name, dataset_hash,
+        protocol=retry_protocol, model=model, retries_only=True,
+    )
+    effective, retry_protocol, _ = combine_results(
+        originals, retries, require_complete=False,
+    )
+    return {
+        episode_id: result
+        for (_, episode_id), result in effective.items()
+    }, retry_protocol
+
+
+def logic_audit_result_path(
+    output_root, metadata, model, record,
+    base_protocol_version=EVALUATION_PROTOCOL_VERSION,
+):
     return (
         Path(output_root)
         / metadata["dataset_name"].replace("/", "-")
         / f"difficulty_level{record['difficulty_level']}"
         / record["test_type"]
         / model.replace("/", "-")
-        / EVALUATION_PROTOCOL_VERSION
+        / base_protocol_version
         / LOGIC_AUDIT_PROTOCOL_VERSION
         / record["scenario"]
         / f"{record['episode_id']}.json"
@@ -170,14 +214,16 @@ def _select_manifest_rows(rows, args):
     return rows
 
 
-def _validate_base_result(base, record, metadata, model, input_hash):
+def _validate_base_result(
+    base, record, metadata, model, input_hash, source_protocol_version,
+):
     expected = {
         "dataset_name": metadata["dataset_name"],
         "dataset_content_sha256": metadata["content_sha256"],
         "episode_id": record["episode_id"],
         "episode_signature": record["episode_signature"],
         "model": model,
-        "evaluation_protocol_version": EVALUATION_PROTOCOL_VERSION,
+        "evaluation_protocol_version": source_protocol_version,
         "input_content_sha256": input_hash,
         "answer_index": record["answer_index"],
     }
@@ -208,13 +254,14 @@ def _validate_existing_audit(
     input_hash,
     prompt_hash,
     generation_parameters,
+    base_protocol_version,
 ):
     expected = {
         "dataset_content_sha256": metadata["content_sha256"],
         "episode_id": record["episode_id"],
         "episode_signature": record["episode_signature"],
         "model": model,
-        "base_evaluation_protocol_version": EVALUATION_PROTOCOL_VERSION,
+        "base_evaluation_protocol_version": base_protocol_version,
         "logic_audit_protocol_version": LOGIC_AUDIT_PROTOCOL_VERSION,
         "base_result_sha256": base_hash,
         "input_content_sha256": input_hash,
@@ -249,12 +296,23 @@ def main():
         )
 
     manifest_rows = _select_manifest_rows(load_manifest(dataset_root), args)
-    base_results = load_base_results(
-        args.base_results,
-        args.model,
-        metadata["dataset_name"],
-        metadata["content_sha256"],
-    )
+    if args.retry_invalid:
+        base_results, base_protocol_version = load_effective_base_results(
+            args.base_results,
+            args.retry_results,
+            args.model,
+            metadata["dataset_name"],
+            metadata["content_sha256"],
+            retry_protocol=args.retry_protocol,
+        )
+    else:
+        base_results = load_base_results(
+            args.base_results,
+            args.model,
+            metadata["dataset_name"],
+            metadata["content_sha256"],
+        )
+        base_protocol_version = EVALUATION_PROTOCOL_VERSION
     missing = [
         row["episode_id"]
         for row in manifest_rows
@@ -262,7 +320,7 @@ def main():
     ]
     if missing:
         raise SystemExit(
-            f"Missing {len(missing)} ordinary {EVALUATION_PROTOCOL_VERSION} "
+            f"Missing {len(missing)} ordinary {base_protocol_version} "
             f"results for the selected dataset; first missing: {missing[0]}"
         )
 
@@ -294,6 +352,7 @@ def main():
             metadata,
             args.model,
             input_hash,
+            base["evaluation_protocol_version"],
         )
         prompt = build_logic_audit_prompt(record)
         prompt_hash = _text_sha256(prompt)
@@ -303,6 +362,7 @@ def main():
             metadata,
             args.model,
             record,
+            base_protocol_version=base_protocol_version,
         )
         if output_path.is_file():
             if not args.resume:
@@ -320,6 +380,7 @@ def main():
                 input_hash,
                 prompt_hash,
                 generation_parameters,
+                base_protocol_version,
             )
             outcomes["skipped"] += 1
             outcomes[
@@ -368,7 +429,10 @@ def main():
             "camera_view": record.get("camera_view"),
             "model": args.model,
             "api_endpoint": sanitized_api_endpoint(args.model),
-            "base_evaluation_protocol_version": EVALUATION_PROTOCOL_VERSION,
+            "base_evaluation_protocol_version": base_protocol_version,
+            "source_evaluation_protocol_version": base[
+                "evaluation_protocol_version"
+            ],
             "logic_audit_protocol_version": LOGIC_AUDIT_PROTOCOL_VERSION,
             "audit_generation_parameters": generation_parameters,
             "audited_at": utc_timestamp(),
