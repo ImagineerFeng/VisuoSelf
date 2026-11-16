@@ -158,13 +158,15 @@ def sanitized_api_endpoint(model):
     return urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
 
 
-def build_episode_content(record, max_image_history, dataset_root):
+def build_episode_content(record, max_image_history, dataset_root, *, prompt_prefix=None):
     task = record["task"]
     steps = record["steps"]
     if not steps:
         raise ValueError(f"Episode {record['episode_id']} has no steps.")
 
-    prompt_prefix, prompt_suffix = build_prompts(record["answer_options"])
+    default_prefix, prompt_suffix = build_prompts(record["answer_options"])
+    if prompt_prefix is None:
+        prompt_prefix = default_prefix
     command_history = [step["command"] for step in steps]
     prior_steps = steps[:-1]
     if max_image_history >= 0:

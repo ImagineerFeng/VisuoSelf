@@ -185,6 +185,44 @@ results/offline/<dataset>/difficulty_level<level>/<test_type>/<model>/<evaluatio
 
 Each result records the frozen dataset hash, exact multimodal-input hash, episode signature, nuisance-pair identity, difficulty, generation protocol, raw response, parsed choice, label, and correctness. Evaluation protocols use separate directories, and the summarizer groups them separately, so legacy results generated with implicit API defaults, `eval_v2`, `eval_v3`, and the current `eval_v4` cannot be mixed. The evaluator requires both the new difficulty-level schema and strict nuisance-pair metadata; legacy or unpaired datasets remain readable by the validator but are not silently mixed into new experiments.
 
+### Evaluate real-robot recordings
+
+The frozen real-robot dataset uses a separate evaluator. The current
+`ur5_real_v1` dataset contains 108 judgment episodes across three scenes and
+three difficulty levels:
+
+```shell
+python3 scripts/evaluate_realworld.py \
+  --dataset datasets/datasets_realworld/ur5_real_v1 \
+  --model gpt-4o \
+  --decoding-profile compatible \
+  --verify-checksums \
+  --resume
+```
+
+It replays the recorded intended motor commands, all saved evidence panels,
+and the final camera view with a real-world recording prompt. Answer metadata,
+behavior definitions, and applied commands are not sent to the model. The
+default request uses the same 8192-token limit and high-detail images as the
+simulation evaluator. `--level`, `--scenario`, `--test-type`,
+`--max-image-history`, and `--limit` select a subset or evidence sensitivity
+run. `--model random` provides an API-free baseline. Resume checks the dataset,
+record and input hashes, system prompt, endpoint, and decoding parameters.
+
+Results use the separate protocol `realworld_eval_v1_<decoding-profile>`:
+
+```text
+results/realworld/<dataset>/difficulty_level<level>/<test_type>/<model>/<protocol>/<scenario>/<episode>.json
+```
+
+Summarize them with the existing ordinary-result summarizer:
+
+```shell
+python3 scripts/summarize_offline_results.py \
+  results/realworld/ur5_real_v1 \
+  --output results/realworld/ur5_real_v1/summary.json
+```
+
 ## 5. Summarize results
 
 ```shell
@@ -342,6 +380,62 @@ For the retry-based audit, use the same command with `--retry-invalid`,
 different summary output file.
 
 Until every initially correct result has an audit file, the summarizer reports `logic_adjusted_accuracy` as `null` and provides only `logic_adjusted_accuracy_lower_bound`. This prevents a partial run from being mistaken for the final recalculated accuracy. The label `logical_reasoning` is an operational benchmark label: it means that the correct choice was followed by a completely correct structured audit, not that the model's private internal process has been directly observed.
+
+## 8. Post-hoc control conditions
+
+The four controls re-query a fixed subset of the frozen episodes with a modified model input. Images and labels are never changed, and no Isaac Sim process is started. Each control is compared with the main-run result on exactly the same episodes.
+
+### Conditions
+
+| Condition | Test type | Change to the input |
+|---|---|---|
+| `neutral_wording` | judgment | Third-person framing without "you"/"myself". The options ask whether the visible arm executes the displayed command trace. |
+| `reversed_options` | judgment | The yes/no polarity of the option wording is flipped: "no, the visible arm is myself" and "yes, the visible arm is not myself". Option positions and answer indices are unchanged, because the dataset already balances option order (half of the episodes list "yes" first). A fixed yes-bias therefore changes the score. |
+| `shuffled_commands` | choice | Each step shows the command of a different step, and no step keeps its own command. Step numbers and images are unchanged. The assignment is deterministic per episode. |
+| `vision_only` | choice | The command trace is removed and only the images are given. |
+
+### Subset
+
+The subset is 54 nuisance pairs: 18 per scene, difficulty level 2, one pair for each background × robot × camera cell. Within a cell the pair with the lowest salted hash is chosen, so selection is deterministic and independent of any model result. This gives 108 episodes per condition (432 per model). The subset is written once to `results/controls/<dataset>/subset.json`. Every later run recomputes it and fails if it differs.
+
+### Setup
+
+Evaluation needs the Python `openai` package. Set the API key and endpoint through `scripts/setup_env.sh` (see Setup above) and run `source scripts/setup_env.sh`. The scripts read `OPENAI_API_KEY` and `OPENAI_BASE_URL`.
+
+### Commands
+
+Run them in this order, from the `VisuoSelf/` directory.
+
+**1. Plan only (no API calls).** Validates the dataset, writes or verifies `subset.json`, and prints its sha256 and the number of episodes per condition (108 each). Run this first and record the hash together with your predictions before any model is queried.
+
+```shell
+python3 scripts/evaluate_controls.py --dataset datasets/visuoself_diverse_v7 --plan-only
+```
+
+**2. Evaluate one model.** Makes the API calls: 108 per condition, 432 for `--condition all`. Each episode is written as one JSON file. `--resume` skips episodes whose result file exists and whose model, parameters and input hash match, so an interrupted run can be repeated with the same command. Without `--resume`, an existing result file is an error. Use `--condition` with one or more names to run only some conditions, and `--limit N` to run only the first N episodes of each condition as a smoke test. `--model random` runs an API-free baseline.
+
+```shell
+python3 scripts/evaluate_controls.py --dataset datasets/visuoself_diverse_v7 \
+  --model <model-name> --condition all --resume
+```
+
+**3. Summarize.** Reads the control results and recomputes the main-run baseline on the same episodes from `results/offline/`. For each model and condition it reports accuracy, invalid-response rate and, for judgment, self-attribution rate, hit rate, false-alarm rate, d′ and criterion c. It prints JSON; add `--output <path>` to save it.
+
+```shell
+python3 scripts/summarize_controls.py --dataset-name visuoself_diverse_v7 \
+  --output results/controls/visuoself_diverse_v7/summary.json
+```
+
+### Output layout
+
+```text
+results/controls/<dataset>/
+  subset.json
+  <condition>/difficulty_level2/<test_type>/<model>/
+    eval_v4_<profile>_control_<condition>_v1/<scenario>/<episode>.json
+```
+
+These protocol directories are separate from the main run and must not be merged with it. A result file records the dataset hash, input hash, control condition, option wording, `option_asserts_self` (which options claim self-control) and the response metadata. It also records `baseline_episode_id`, the main-run episode it is paired with. Report these results as post-hoc small-scale diagnostics.
 
 ## Reproducibility and legacy data
 

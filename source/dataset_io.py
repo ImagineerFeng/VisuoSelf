@@ -197,6 +197,11 @@ def validate_dataset(dataset_root, verify_checksums=True):
 
     metadata = load_json(metadata_path)
     rows = load_manifest(dataset_root)
+    realworld = metadata.get("dataset_kind") == "real_robot_frozen"
+    paired_nuisance = bool(
+        metadata.get("paired_nuisance", False)
+        or (realworld and metadata.get("paired_conditions", False))
+    )
     if metadata.get("schema_version") not in SUPPORTED_DATASET_SCHEMA_VERSIONS:
         errors.append("Unsupported dataset schema version.")
     if metadata.get("schema_version") == DATASET_SCHEMA_VERSION:
@@ -263,7 +268,7 @@ def validate_dataset(dataset_root, verify_checksums=True):
         scenario = record.get("scenario")
         difficulty_level = record.get("difficulty_level")
         test_type = record.get("test_type")
-        if metadata.get("schema_version") == DATASET_SCHEMA_VERSION:
+        if metadata.get("schema_version") == DATASET_SCHEMA_VERSION or realworld:
             if difficulty_level not in metadata.get("difficulty_levels", []):
                 errors.append(f"{episode_id}: invalid difficulty level")
             if not record.get("difficulty_name"):
@@ -282,7 +287,6 @@ def validate_dataset(dataset_root, verify_checksums=True):
                 errors.append(
                     f"{episode_id}: test type does not match task mode/arm count"
                 )
-        paired_nuisance = bool(metadata.get("paired_nuisance", False))
         nuisance_pair_id = record.get("nuisance_pair_id")
         nuisance_signature = record.get("nuisance_signature")
         environment_template = record.get("environment_template")
@@ -386,12 +390,10 @@ def validate_dataset(dataset_root, verify_checksums=True):
             summary_fields.append("test_type")
         if nuisance_pair_id is not None:
             summary_fields.extend(("nuisance_pair_id", "nuisance_signature"))
-        if environment_template is not None:
-            summary_fields.append("environment_template")
-        if arm_type is not None:
-            summary_fields.append("arm_type")
-        if camera_view is not None:
-            summary_fields.append("camera_view")
+        for field in ("environment_template", "arm_type", "camera_view"):
+            # Real-robot schema 1.0 stores these fields only in episode.json.
+            if record.get(field) is not None and (not realworld or field in summary):
+                summary_fields.append(field)
         mismatched_fields = [
             key for key in summary_fields if summary.get(key) != record.get(key)
         ]
@@ -582,8 +584,11 @@ def validate_dataset(dataset_root, verify_checksums=True):
                             "are not balanced"
                         )
 
-    if metadata.get("paired_nuisance", False):
-        expected_pair_size = int(metadata.get("nuisance_pair_size", 0))
+    if paired_nuisance:
+        expected_pair_size = int(
+            metadata.get("pair_size", 0) if realworld
+            else metadata.get("nuisance_pair_size", 0)
+        )
         if expected_pair_size != 2:
             errors.append("paired nuisance datasets must use nuisance_pair_size=2")
         for key, signatures_for_pair in nuisance_pair_signatures.items():

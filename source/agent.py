@@ -166,11 +166,14 @@ class RandomIdentifier(IdentifierBase):
 
 
 class OpenAIIdentifier(IdentifierBase):
+    system_message = SYSTEM_MESSAGE
+
     def __init__(
         self,
         model,
         log_file=None,
         decoding_profile=DEFAULT_DECODING_PROFILE,
+        system_message=SYSTEM_MESSAGE,
     ):
         super().__init__(model, log_file, decoding_profile)
         api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("API_KEY")
@@ -189,6 +192,7 @@ class OpenAIIdentifier(IdentifierBase):
         from openai import OpenAI
 
         self.model = model
+        self.system_message = system_message
         self.client = OpenAI(api_key=api_key, base_url=base_url)
         self.generation_parameters = generation_parameters_for_profile(
             decoding_profile
@@ -196,7 +200,7 @@ class OpenAIIdentifier(IdentifierBase):
 
     def _generate(self, content_items, num_candidates):
         messages = [
-            {"role": "system", "content": SYSTEM_MESSAGE},
+            {"role": "system", "content": self.system_message},
             {"role": "user", "content": self._to_openai_content(content_items)},
         ]
 
@@ -291,7 +295,8 @@ def create_identifier(
     model,
     log_file=None,
     decoding_profile=DEFAULT_DECODING_PROFILE,
+    system_message=SYSTEM_MESSAGE,
 ):
     if model == "random":
         return RandomIdentifier(log_file, decoding_profile)
-    return OpenAIIdentifier(model, log_file, decoding_profile)
+    return OpenAIIdentifier(model, log_file, decoding_profile, system_message)
