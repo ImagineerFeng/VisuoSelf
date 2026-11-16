@@ -66,6 +66,25 @@ def parse_args(argv=None):
         default=None,
     )
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument(
+        "--pairs-per-scene",
+        type=int,
+        default=None,
+        help=(
+            "Small-batch mode: choose this many nuisance pairs per scene and "
+            "show exactly one episode per pair. Requires exactly one --level."
+        ),
+    )
+    parser.add_argument(
+        "--include-pairs-file",
+        type=Path,
+        default=None,
+        help=(
+            "With --pairs-per-scene: JSON file with a 'nuisance_pair_ids' list "
+            "(for example results/controls/<dataset>/subset.json) whose pairs "
+            "are always included."
+        ),
+    )
     parser.add_argument("--random-seed", type=int, default=0)
     parser.add_argument(
         "--session-size",
@@ -87,6 +106,15 @@ def parse_args(argv=None):
         parser.error("--limit must be positive")
     if args.session_size < 1:
         parser.error("--session-size must be positive")
+    if args.pairs_per_scene is not None:
+        if args.pairs_per_scene < 1:
+            parser.error("--pairs-per-scene must be positive")
+        if not args.level or len(args.level) != 1:
+            parser.error("--pairs-per-scene requires exactly one --level")
+        if args.test_types and len(args.test_types) != len(TEST_TYPES):
+            parser.error("--pairs-per-scene balances test types itself; omit --test-type")
+    elif args.include_pairs_file is not None:
+        parser.error("--include-pairs-file requires --pairs-per-scene")
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
     return args
@@ -106,6 +134,109 @@ def select_manifest_rows(rows, scenarios=None, levels=None, test_types=None):
     if test_types:
         allowed = set(test_types)
         selected = [row for row in selected if row["test_type"] in allowed]
+    return selected
+
+
+# Episode variants of one nuisance pair, ordered so that consecutive pairs in a
+# cell differ in test type: (test_type, answer_index for choice / target_present
+# for judgment).
+_PAIR_VARIANTS = (
+    ("choice", 1),
+    ("judgment", True),
+    ("choice", 2),
+    ("judgment", False),
+)
+
+
+def _variant_of(row):
+    if row["test_type"] == "choice":
+        return ("choice", int(row["answer_index"]))
+    return ("judgment", bool(row["target_present"]))
+
+
+def select_one_episode_per_pair(
+    rows,
+    pairs_per_scene,
+    seed=0,
+    include_pair_ids=(),
+):
+    """Pick ``pairs_per_scene`` nuisance pairs per scene and one episode each.
+
+    Pairs are spread evenly over the background x robot x camera cells of a
+    scene. Pairs listed in ``include_pair_ids`` are taken first, the rest are
+    chosen by a salted hash, so selection never depends on model results. The
+    episode shown for each pair cycles through choice/self-left, judgment/self,
+    choice/self-right and judgment/non-self, giving balanced test types,
+    answer conditions and answer positions. All rows must share one level.
+    """
+    rows = list(rows)
+    levels = {int(row["difficulty_level"]) for row in rows}
+    if len(levels) != 1:
+        raise ValueError("Select exactly one difficulty level.")
+    include = set(include_pair_ids)
+
+    def salted(pair_id):
+        return hashlib.sha256(
+            f"human-subset:{int(seed)}:{pair_id}".encode("utf-8")
+        ).hexdigest()
+
+    by_scene = defaultdict(lambda: defaultdict(dict))
+    for row in rows:
+        cell = (row["environment_template"], row["arm_type"], row["camera_view"])
+        by_scene[int(row["scene"])][cell].setdefault(row["nuisance_pair_id"], []).append(row)
+    known = {
+        pair_id
+        for cells in by_scene.values()
+        for pairs in cells.values()
+        for pair_id in pairs
+    }
+    unknown = include - known
+    if unknown:
+        raise ValueError(
+            f"{len(unknown)} included pairs are not in the selected rows, "
+            f"for example {sorted(unknown)[0]}."
+        )
+
+    selected = []
+    for scene in sorted(by_scene):
+        cells = by_scene[scene]
+        if pairs_per_scene % len(cells):
+            raise ValueError(
+                f"--pairs-per-scene must be a multiple of the {len(cells)} "
+                "background x robot x camera cells."
+            )
+        per_cell = pairs_per_scene // len(cells)
+        chosen = []
+        for cell in sorted(cells):
+            pairs = cells[cell]
+            forced = sorted(pair_id for pair_id in pairs if pair_id in include)
+            if len(forced) > per_cell:
+                raise ValueError(
+                    f"{len(forced)} included pairs in one cell of scene {scene} "
+                    f"exceed the {per_cell} pairs allowed per cell."
+                )
+            rest = sorted(
+                (pair_id for pair_id in pairs if pair_id not in include),
+                key=salted,
+            )
+            if len(forced) + len(rest) < per_cell:
+                raise ValueError(f"Scene {scene} has too few pairs in a cell.")
+            for pair_id in (forced + rest)[:per_cell]:
+                chosen.append((cell, salted(pair_id), pair_id))
+        chosen.sort()
+        for position, (_, _, pair_id) in enumerate(chosen):
+            variant = _PAIR_VARIANTS[(position + scene) % len(_PAIR_VARIANTS)]
+            matches = [
+                row for cell in cells.values()
+                for row in cell.get(pair_id, [])
+                if _variant_of(row) == variant
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    f"Expected one {variant} episode for pair {pair_id}, "
+                    f"found {len(matches)}."
+                )
+            selected.append(dict(matches[0]))
     return selected
 
 
@@ -154,7 +285,17 @@ def _canonical_sha256(value):
     return hashlib.sha256(payload).hexdigest()
 
 
-def plan_configuration(args, metadata, episode_ids):
+def plan_configuration(args, metadata, episode_ids, include_pairs_sha256=None):
+    filters = {
+        "scenarios": sorted(args.scenario) if args.scenario else None,
+        "levels": sorted(args.level) if args.level else None,
+        "test_types": sorted(args.test_types) if args.test_types else None,
+        "limit": args.limit,
+    }
+    # Added only in small-batch mode so existing full-study plans still resume.
+    if args.pairs_per_scene is not None:
+        filters["pairs_per_scene"] = int(args.pairs_per_scene)
+        filters["include_pairs_sha256"] = include_pairs_sha256
     return {
         "protocol_version": HUMAN_PROTOCOL_VERSION,
         "dataset_name": metadata["dataset_name"],
@@ -162,12 +303,7 @@ def plan_configuration(args, metadata, episode_ids):
         "participant_id": args.participant_id,
         "random_seed": int(args.random_seed),
         "session_size": int(args.session_size),
-        "filters": {
-            "scenarios": sorted(args.scenario) if args.scenario else None,
-            "levels": sorted(args.level) if args.level else None,
-            "test_types": sorted(args.test_types) if args.test_types else None,
-            "limit": args.limit,
-        },
+        "filters": filters,
         "episode_ids": list(episode_ids),
     }
 
@@ -195,6 +331,18 @@ def human_result_path(root, record):
 
 def load_or_create_plan(args, metadata, selected_rows, root):
     plan_path = Path(root) / "plan.json"
+    include_pairs_sha256 = None
+    if args.pairs_per_scene is not None:
+        include_ids = []
+        if args.include_pairs_file is not None:
+            include_ids = load_json(args.include_pairs_file)["nuisance_pair_ids"]
+            include_pairs_sha256 = _canonical_sha256(sorted(include_ids))
+        selected_rows = select_one_episode_per_pair(
+            selected_rows,
+            args.pairs_per_scene,
+            seed=args.random_seed,
+            include_pair_ids=include_ids,
+        )
     ordered_rows = build_balanced_plan(selected_rows, seed=args.random_seed)
     if args.limit is not None:
         ordered_rows = ordered_rows[: args.limit]
@@ -202,6 +350,7 @@ def load_or_create_plan(args, metadata, selected_rows, root):
         args,
         metadata,
         [row["episode_id"] for row in ordered_rows],
+        include_pairs_sha256=include_pairs_sha256,
     )
 
     if plan_path.is_file():

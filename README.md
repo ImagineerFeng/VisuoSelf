@@ -318,6 +318,26 @@ python3 scripts/summarize_offline_results.py \
   --output results/human/visuoself_diverse_v7/human-001/human_eval_v1/summary.json
 ```
 
+### Small-batch mode: 108 episodes, one per nuisance pair
+
+The default plan covers every selected episode (2,592 for the full dataset). For a small single-rater reference, `--pairs-per-scene` picks that many nuisance pairs per scene and shows **exactly one episode per pair**, so the participant never sees the self and non-self versions of the same scene. It requires exactly one `--level` and balances the test types itself, so omit `--test-type`.
+
+```shell
+python3 scripts/evaluate_human.py \
+  --dataset datasets/visuoself_diverse_v7 \
+  --participant-id human-001 \
+  --level 2 \
+  --pairs-per-scene 36 \
+  --include-pairs-file results/controls/visuoself_diverse_v7/subset.json \
+  --session-size 36
+```
+
+With 36 pairs per scene this gives 108 trials: each scene contributes 36 pairs, every background × robot × camera cell appears twice per scene, and the episode shown for each pair cycles through choice (self left), judgment (self), choice (self right) and judgment (non-self). That yields 54 choice and 54 judgment trials with balanced answer positions and self/non-self conditions. `--pairs-per-scene` must be a multiple of the 18 nuisance cells.
+
+`--include-pairs-file` (optional) always includes the pairs listed under `nuisance_pair_ids`, for example the 54-pair control subset, and fills the remaining slots by a salted hash. Selection never depends on model results. The file's pair list and the other options are stored in the frozen plan, so `--resume` must repeat the same options. Use `--limit` with a separate participant ID for a practice run.
+
+The responses use the same format as full-study results. Models were already evaluated on every episode in the main run, so compare the human responses with each model's main-run result on the same episodes.
+
 This protocol estimates a single evaluator's performance, not population-level
 human performance. Keep the browser zoom, display, and viewing conditions fixed,
 take the scheduled breaks, and do not redo submitted trials.

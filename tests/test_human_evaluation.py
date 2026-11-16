@@ -10,8 +10,77 @@ from scripts.evaluate_human import (
     create_human_result,
     human_result_path,
     public_trial_payload,
+    select_one_episode_per_pair,
     trial_token,
 )
+
+
+def _small_batch_rows(scenes=(1, 2), cells=2, pairs_per_cell=3):
+    rows = []
+    variants = (
+        ("choice", 1, True), ("choice", 2, True),
+        ("judgment", 1, True), ("judgment", 2, False),
+    )
+    for scene in scenes:
+        for cell in range(cells):
+            for k in range(pairs_per_cell):
+                pair = f"s{scene}-c{cell}-p{k}"
+                for test_type, answer, present in variants:
+                    rows.append({
+                        "episode_id": f"{pair}-{test_type}-{answer}",
+                        "scene": scene,
+                        "scenario": f"scenario{scene}",
+                        "difficulty_level": 2,
+                        "test_type": test_type,
+                        "answer_index": answer,
+                        "target_present": present,
+                        "environment_template": f"env{cell}",
+                        "arm_type": "arm",
+                        "camera_view": "front",
+                        "nuisance_pair_id": pair,
+                    })
+    return rows
+
+
+class SmallBatchSelectionTest(unittest.TestCase):
+    def test_one_episode_per_pair_balanced_and_deterministic(self):
+        rows = _small_batch_rows()
+        chosen = select_one_episode_per_pair(rows, 4, seed=3)
+        again = select_one_episode_per_pair(rows, 4, seed=3)
+        self.assertEqual(
+            [r["episode_id"] for r in chosen], [r["episode_id"] for r in again]
+        )
+        self.assertEqual(len(chosen), 8)
+        self.assertEqual(len({r["nuisance_pair_id"] for r in chosen}), 8)
+        for scene in (1, 2):
+            in_scene = [r for r in chosen if r["scene"] == scene]
+            self.assertEqual(len(in_scene), 4)
+            self.assertEqual(
+                sorted((r["test_type"], r["answer_index"] if r["test_type"] == "choice"
+                        else r["target_present"]) for r in in_scene),
+                sorted([("choice", 1), ("choice", 2), ("judgment", True), ("judgment", False)]),
+            )
+            for cell in range(2):
+                self.assertEqual(
+                    sum(r["environment_template"] == f"env{cell}" for r in in_scene), 2
+                )
+
+    def test_included_pairs_are_always_selected(self):
+        rows = _small_batch_rows()
+        include = ["s1-c0-p2", "s2-c1-p2"]
+        chosen = select_one_episode_per_pair(rows, 4, seed=0, include_pair_ids=include)
+        self.assertTrue(set(include) <= {r["nuisance_pair_id"] for r in chosen})
+
+    def test_invalid_requests_are_rejected(self):
+        rows = _small_batch_rows()
+        with self.assertRaises(ValueError):
+            select_one_episode_per_pair(rows, 3)  # not a multiple of the cells
+        with self.assertRaises(ValueError):
+            select_one_episode_per_pair(rows, 4, include_pair_ids=["missing"])
+        with self.assertRaises(ValueError):  # three forced pairs, two allowed per cell
+            select_one_episode_per_pair(
+                rows, 4, include_pair_ids=["s1-c0-p0", "s1-c0-p1", "s1-c0-p2"]
+            )
 
 
 class HumanEvaluationTest(unittest.TestCase):
