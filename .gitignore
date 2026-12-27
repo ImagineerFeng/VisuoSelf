@@ -18,7 +18,7 @@ ENV/
 .env
 .env.*
 !.env.example
-scripts/setup_env.sh
+scripts/setup_env*.sh
 !scripts/setup_env.example.sh
 
 # Benchmark/runtime outputs
