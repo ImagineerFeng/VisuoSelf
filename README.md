@@ -1,7 +1,7 @@
 # VisuoSelf: Embodied Self-Recognition via Visuomotor Contingencies
 
 <p align="center">
-  <a href="https://imagineer-feng.github.io/VisuoSelfPage/"><img src="https://img.shields.io/badge/Project-Page-2563EB?style=flat-square" alt="Project Page"></a>
+  <a href="https://imagineerfeng.github.io/VisuoSelfPage/"><img src="https://img.shields.io/badge/Project-Page-2563EB?style=flat-square" alt="Project Page"></a>
   <a href="#citation"><img src="https://img.shields.io/badge/arXiv-Coming%20Soon-B31B1B?style=flat-square" alt="arXiv"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Hugging%20Face-Dataset%20(Coming%20Soon)-FFD21E?style=flat-square" alt="Hugging Face Dataset"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16A34A?style=flat-square" alt="MIT License"></a>
@@ -74,14 +74,14 @@ Across 14 evaluated MLLMs on the 2,592 frozen simulation episodes (`eval_v4_comp
 | Intern-S1-Mini | 51.0 | 50.2 | 99.4 | 0.9 | 0.5 | 2.9 |
 | *Random* | 50.3 | 51.6 | 53.2 | 50.0 | 13.3 | — |
 
-<sub>Invalid outputs are counted as incorrect in all denominators. **PTC** is the fraction of matched choice+judgment triplets where all three episodes are answered correctly; **Choice LAA** requires both a correct choice and an exact item-level structured logic audit. For interactive tables, real UR5 robot evaluations, post-hoc controls, and qualitative galleries, visit the <a href="https://imagineer-feng.github.io/VisuoSelfPage/">Project Page</a> or run <code>python3 analysis/reproduce_tables.py</code>.</sub>
+<sub>Invalid outputs are counted as incorrect in all denominators. **PTC** is the fraction of matched choice+judgment triplets where all three episodes are answered correctly; **Choice LAA** requires both a correct choice and an exact item-level structured logic audit. For interactive tables, real UR5 robot evaluations, post-hoc controls, and qualitative galleries, visit the <a href="https://imagineerfeng.github.io/VisuoSelfPage/">Project Page</a> or run <code>python3 analysis/reproduce_tables.py</code>.</sub>
 
 ## Quick Start
 
 ### 1. Install (no Isaac Sim or GPU required)
 
 ```shell
-git clone https://github.com/Imagineer-Feng/VisuoSelf.git
+git clone https://github.com/ImagineerFeng/VisuoSelf.git
 cd VisuoSelf
 
 # Option 1: Conda
