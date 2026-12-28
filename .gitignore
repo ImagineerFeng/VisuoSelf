@@ -25,6 +25,7 @@ scripts/setup_env*.sh
 logs/
 results/
 datasets/
+analysis/outputs/
 
 # Isaac Sim / generated artifacts
 nv_shadercache/
