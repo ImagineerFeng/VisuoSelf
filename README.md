@@ -10,7 +10,7 @@
 **VisuoSelf** is an offline benchmark for embodied visual self-recognition in multimodal large language models (MLLMs). It renders frozen robot-arm motion episodes once in NVIDIA Isaac Sim (plus real UR5 robot recordings), then evaluates every model offline from identical multi-step visual evidence panels and motor-command traces—**no simulator or GPU is needed for evaluation or table reproduction**.
 
 <p align="center">
-  <img src="assets/fig1-teaser.webp" width="90%" alt="VisuoSelf teaser: relative choice does not guarantee independent self-attribution">
+  <img src="assets/fig1-teaser.webp" width="72%" alt="VisuoSelf teaser: relative choice does not guarantee independent self-attribution">
 </p>
 <p align="center">
   <em>Choosing the self arm among candidates succeeds only while cues and a reference arm remain, and does not carry over to judging the same arm independently.</em>
