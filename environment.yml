@@ -1,0 +1,13 @@
+name: visuoself
+channels:
+  - conda-forge
+dependencies:
+  - python>=3.10.12
+  - numpy>=1.26
+  - pillow>=10
+  - pip
+  - pip:
+      - openai>=1.79.0,<2
+# Covers offline dataset validation, API/human evaluation, result summarization,
+# and unit tests. Rendering new datasets or environment previews additionally
+# requires NVIDIA Isaac Sim ($ISAACSIM_ROOT/python.sh).

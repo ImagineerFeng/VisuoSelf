@@ -39,6 +39,9 @@ The universal prompt asks the model to use the complete temporal evidence and do
 
 ```text
 VisuoSelf/
+  LICENSE
+  environment.yml
+  requirements.txt
   source/
     action.py               # answer-option schema
     agent.py                # offline model and random-baseline adapters
@@ -73,14 +76,30 @@ VisuoSelf/
 
 ## Setup
 
-Dataset generation requires Isaac Sim and `ISAACSIM_ROOT`. API-backed offline evaluation additionally requires the Python `openai` package and `OPENAI_API_KEY`.
+Offline dataset validation, API/human evaluation, result summarization, and unit tests do not require Isaac Sim. Create the Python environment with Conda or pip:
 
 ```shell
 cd VisuoSelf
+
+# Option 1: Conda
+conda env create -f environment.yml
+conda activate visuoself
+
+# Option 2: pip / venv
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+```
+
+API-backed offline evaluation requires `OPENAI_API_KEY`. Dataset generation and preview rendering additionally require NVIDIA Isaac Sim and `ISAACSIM_ROOT`:
+
+```shell
 cp scripts/setup_env.example.sh scripts/setup_env.sh
 # Edit local paths and credentials, then:
 source scripts/setup_env.sh
-$ISAACSIM_ROOT/python.sh -m pip install openai==1.79.0
+
+# Optional: if running API scripts from Isaac Sim's Python directly
+$ISAACSIM_ROOT/python.sh -m pip install 'openai>=1.79.0,<2'
 ```
 
 `source/agent.py` also accepts the legacy `API_KEY` and `BASE_URL` environment variables.

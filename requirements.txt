@@ -1,0 +1,5 @@
+# Offline dataset validation, API/human evaluation, result summarization, and unit tests.
+# Rendering new datasets or environment previews requires NVIDIA Isaac Sim ($ISAACSIM_ROOT/python.sh).
+numpy>=1.26
+pillow>=10
+openai>=1.79.0,<2
