@@ -9,7 +9,18 @@
 
 **VisuoSelf** is an offline benchmark for embodied visual self-recognition in multimodal large language models (MLLMs). It renders frozen robot-arm motion episodes once in NVIDIA Isaac Sim (plus real UR5 robot recordings), then evaluates every model offline from identical multi-step visual evidence panels and motor-command traces—**no simulator or GPU is needed for evaluation or table reproduction**.
 
+<p align="center">
+  <img src="assets/fig1-teaser.webp" width="90%" alt="VisuoSelf teaser: relative choice does not guarantee independent self-attribution">
+</p>
+<p align="center">
+  <em>Choosing the self arm among candidates succeeds only while cues and a reference arm remain, and does not carry over to judging the same arm independently.</em>
+</p>
+
 ## Benchmark at a Glance
+
+<p align="center">
+  <img src="assets/fig2-overview.webp" width="96%" alt="VisuoSelf benchmark overview: scenario design, dataset diversity, evaluation formats, and logic audit">
+</p>
 
 Each episode shows an 8-step motor-command trace paired with shared-workspace evidence panels (`BEFORE`, `AFTER`, `SIGNED CHANGE`) and asks for one scored answer under two matched formats:
 
@@ -27,6 +38,43 @@ The paper numbers scenes by the cues they leave (`S1`–`S3`), while code and fr
 | **S1** — Delayed response | Scene 3 | `scene3_dyad_causal_identification` | 3 / 2 / 1 step delay |
 | **S2** — Step-wise correspondence | Scene 1 | `scene1_single_command_causality` | 8 / 6 / 4 of 8 mismatched steps |
 | **S3** — Mapping stability | Scene 2 | `scene2_single_scrambled_stability` | `A,B,C,D` / `A,A,B,C` / `A,A,A,B` cycles |
+
+## Main Results
+
+Across 14 evaluated MLLMs on the 2,592 frozen simulation episodes (`eval_v4_compatible`), strong relative **Choice** accuracy rarely transfers to isolated **Judgment**, **Paired Transfer Consistency (PTC)**, or strict **Logic-Adjusted Accuracy (LAA)**:
+
+<table>
+  <tr>
+    <td align="center" width="52%">
+      <img src="assets/fig7-choice-vs-judgment.webp" width="100%" alt="Choice vs. Judgment accuracy across scenes">
+      <br><sub><b>Choice vs. Judgment</b> across scenes S1–S3</sub>
+    </td>
+    <td align="center" width="48%">
+      <img src="assets/fig8-ptc-outcomes.webp" width="100%" alt="Paired Transfer Consistency outcomes across models">
+      <br><sub><b>Paired Transfer Consistency (PTC)</b> on matched triplets</sub>
+    </td>
+  </tr>
+</table>
+
+| Model | Choice Acc (%) | Judgment Acc (%) | Self Rec. (%) | Non-Self Rec. (%) | PTC (%) | Choice LAA (%) |
+|---|---:|---:|---:|---:|---:|---:|
+| GPT-5.6-Sol | **93.1** | 50.2 | 100.0 | 0.5 | 0.5 | **68.4** |
+| Claude Opus 5 | 88.6 | 67.6 | 100.0 | 35.2 | 34.0 | 57.4 |
+| Claude Sonnet 5 | 65.1 | 50.5 | 100.0 | 1.1 | 1.0 | 21.8 |
+| Gemini 2.5 Pro | 65.0 | **80.5** | 84.1 | **76.9** | **43.9** | 14.0 |
+| GPT-4o | 64.0 | 50.1 | 100.0 | 0.2 | 0.2 | 7.3 |
+| Intern-S1 | 64.0 | 50.1 | 100.0 | 0.2 | 0.2 | 4.8 |
+| Intern-S1-Pro | 63.6 | 53.5 | 94.4 | 12.7 | 9.5 | 2.8 |
+| Qwen3-VL-8B-Thinking | 63.3 | 49.9 | 99.1 | 0.8 | 0.5 | 4.8 |
+| GLM-5V-Turbo | 62.2 | 53.7 | 99.7 | 7.7 | 6.7 | 9.1 |
+| Gemini 2.5 Flash | 59.3 | 60.7 | 98.9 | 22.5 | 18.3 | 4.0 |
+| GLM-4.6V | 58.9 | 50.0 | 100.0 | 0.0 | 0.0 | 4.6 |
+| Kimi K2.5 | 56.3 | 49.1 | 98.0 | 0.2 | 0.1 | 9.7 |
+| Qwen3-VL-32B-Thinking | 55.7 | 53.2 | 99.7 | 6.8 | 5.2 | 19.3 |
+| Intern-S1-Mini | 51.0 | 50.2 | 99.4 | 0.9 | 0.5 | 2.9 |
+| *Random* | 50.3 | 51.6 | 53.2 | 50.0 | 13.3 | — |
+
+<sub>Invalid outputs are counted as incorrect in all denominators. **PTC** is the fraction of matched choice+judgment triplets where all three episodes are answered correctly; **Choice LAA** requires both a correct choice and an exact item-level structured logic audit. For interactive tables, real UR5 robot evaluations, post-hoc controls, and qualitative galleries, visit the <a href="https://imagineer-feng.github.io/VisuoSelfPage/">Project Page</a> or run <code>python3 analysis/reproduce_tables.py</code>.</sub>
 
 ## Quick Start
 
@@ -178,6 +226,7 @@ VisuoSelf/
     data/
       external_benchmarks.csv
       README.md
+  assets/                   # lightweight README figures (.webp)
   docs/
     dataset_generation.md
     evaluation_protocols.md
