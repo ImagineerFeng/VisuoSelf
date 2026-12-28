@@ -4,11 +4,21 @@ VisuoSelf is an Isaac Sim benchmark for embodied visual self-recognition. It ren
 
 The three standard scenes are:
 
-- **Scene 1 — same-step command causality:** a self arm follows the current command; a non-self arm executes a reordered version of the same eight-command multiset.
-- **Scene 2 — mapping stability:** four command cycles are observed under a scrambled action space. A self arm keeps one command-to-motion mapping, while a non-self arm changes mappings between cycles according to the selected difficulty.
-- **Scene 3 — delayed causality:** a self arm follows the current command; a non-self arm executes the same command stream after a difficulty-dependent delay.
+- **Scene 1 (Paper S2) — same-step command causality:** a self arm follows the current command; a non-self arm executes a reordered version of the same eight-command multiset.
+- **Scene 2 (Paper S3) — mapping stability:** four command cycles are observed under a scrambled action space. A self arm keeps one command-to-motion mapping, while a non-self arm changes mappings between cycles according to the selected difficulty.
+- **Scene 3 (Paper S1) — delayed causality:** a self arm follows the current command; a non-self arm executes the same command stream after a difficulty-dependent delay.
 
 Each episode produces one scored answer after the complete motion trace.
+
+## Scene numbering (Paper vs. Code)
+
+The paper numbers the three scenes by the cues they leave (`S1`–`S3`), while this codebase and the frozen dataset files keep the original internal identifiers (`scene1`–`scene3`). Always map between them using the table below:
+
+| Paper ID | Paper description | Code / dataset scene | Scenario identifier |
+|---|---|---|---|
+| **S1** | Delayed response (delayed causality) | Scene 3 | `scene3_dyad_causal_identification` |
+| **S2** | Step-wise correspondence (same-step command causality) | Scene 1 | `scene1_single_command_causality` |
+| **S3** | Mapping stability (scrambled action space) | Scene 2 | `scene2_single_scrambled_stability` |
 
 ## Test types
 
@@ -45,19 +55,22 @@ VisuoSelf/
   source/
     action.py               # answer-option schema
     agent.py                # offline model and random-baseline adapters
+    camera_config.py        # front/overhead nuisance-view profiles
+    controls.py             # post-hoc control conditions and subset sampling
     dataset_io.py           # frozen dataset records and validation
     difficulty.py           # level names and per-level config resolution
-    camera_config.py        # front/overhead nuisance-view profiles
     env.py                  # generic Isaac articulation environment
     environment_config.py   # balanced procedural laboratory templates
     episode_sampling.py     # balanced deterministic episode sampling
+    logic_audit.py          # strict scene-specific structured audit and scoring
+    logic_audit_metrics.py  # logic-adjusted accuracy calculation
     multimodal.py           # shared image evidence and model input assembly
+    offline_metrics.py      # offline accuracy and nuisance-pair bootstrap metrics
     preprocess.py           # scenario loading and test-type construction
     prompts.py              # single universal prompt template
     render_config.py        # fixed rendering settings
+    retry_results.py        # invalid-response retry loading and merging
     task_logic.py           # command and mapping transformations
-    logic_audit.py          # strict scene-specific structured audit and scoring
-    logic_audit_metrics.py  # logic-adjusted accuracy calculation
   tasks/
     arm_repo.json
     distractor_repo.json
@@ -67,9 +80,13 @@ VisuoSelf/
     render_environment_previews.py
     validate_dataset.py
     evaluate_dataset.py
+    evaluate_realworld.py
+    evaluate_human.py
     evaluate_logic_audit.py
+    evaluate_controls.py
     summarize_offline_results.py
     summarize_logic_audit_results.py
+    summarize_controls.py
     setup_env.example.sh
   tests/
 ```
@@ -103,6 +120,85 @@ $ISAACSIM_ROOT/python.sh -m pip install 'openai>=1.79.0,<2'
 ```
 
 `source/agent.py` also accepts the legacy `API_KEY` and `BASE_URL` environment variables.
+
+## Quick Start: Download, Validate, and Reproduce
+
+Most users do not need NVIDIA Isaac Sim: you can download the frozen datasets and saved model responses from Hugging Face, verify dataset integrity offline, and reproduce summary metrics or paper tables directly.
+
+### 1. Download datasets and saved responses
+
+> **Note:** The frozen simulation dataset (`visuoself_diverse_v7`, 2,592 episodes), real-robot dataset (`ur5_real_v1`, 108 episodes), and saved evaluation responses will be hosted on Hugging Face Datasets. Replace `<HF_REPO_ID>` below once the public dataset repository URL is live.
+
+```shell
+pip install -U huggingface_hub
+huggingface-cli download <HF_REPO_ID> --repo-type dataset --local-dir ./hf_release
+```
+
+Place (or unpack) the downloaded archives under `VisuoSelf/` with the expected layout:
+
+```text
+VisuoSelf/
+  datasets/
+    visuoself_diverse_v7/           # frozen simulation episodes, manifest.jsonl, metadata.json
+    datasets_realworld/ur5_real_v1/ # frozen real-robot recordings
+  results/
+    offline/visuoself_diverse_v7/   # saved main-run model responses
+    logic_audit/visuoself_diverse_v7/
+    controls/visuoself_diverse_v7/
+    human/visuoself_diverse_v7/
+    realworld/ur5_real_v1/
+```
+
+### 2. Validate the dataset and run unit tests
+
+```shell
+# Full structural and SHA-256 image checksum validation
+python3 scripts/validate_dataset.py datasets/visuoself_diverse_v7
+
+# Fast structural check (skip image SHA-256 verification)
+python3 scripts/validate_dataset.py datasets/visuoself_diverse_v7 --skip-checksums
+
+# Verify the benchmark codebase
+python3 -m unittest discover -s tests
+```
+
+### 3. Reproduce benchmark summaries and paper tables offline
+
+With the saved responses unpacked under `results/`, recompute the benchmark JSON summaries offline without any model API or GPU:
+
+```shell
+# Main simulation summary
+python3 scripts/summarize_offline_results.py \
+  results/offline/visuoself_diverse_v7 \
+  --output results/offline/visuoself_diverse_v7/summary.json
+
+# Real-robot summary
+python3 scripts/summarize_offline_results.py \
+  results/realworld/ur5_real_v1 \
+  --output results/realworld/ur5_real_v1/summary.json
+
+# Post-hoc control conditions summary
+python3 scripts/summarize_controls.py \
+  --dataset-name visuoself_diverse_v7 \
+  --output results/controls/visuoself_diverse_v7/summary.json
+
+# Per-model logic-audit summary (example: gpt-4o)
+python3 scripts/summarize_logic_audit_results.py \
+  --dataset datasets/visuoself_diverse_v7 \
+  --base-results results/offline/visuoself_diverse_v7 \
+  --audit-results results/logic_audit/visuoself_diverse_v7 \
+  --model gpt-4o \
+  --output results/logic_audit/visuoself_diverse_v7/summary-gpt-4o.json
+```
+
+**One-command paper table reproduction:** The full LaTeX table reproduction bundle (`reproduce_tables.py` together with the paper analysis scripts and saved response/record archives) is distributed with the accompanying Hugging Face release package. After downloading and unpacking that release package, run:
+
+```shell
+conda env create -f environment.yml && conda activate visuoself
+python3 reproduce_tables.py
+```
+
+This recomputes all paper and supplement tables offline without calling any model API or GPU and verifies them against the shipped tables.
 
 ## 1. Inspect the deterministic plan
 
@@ -476,11 +572,10 @@ results/controls/<dataset>/
 
 These protocol directories are separate from the main run and must not be merged with it. A result file records the dataset hash, input hash, control condition, option wording, `option_asserts_self` (which options claim self-control) and the response metadata. It also records `baseline_episode_id`, the main-run episode it is paired with. Report these results as post-hoc small-scale diagnostics.
 
-## Reproducibility and legacy data
+## Reproducibility
 
 - Render quality is fixed in `source/render_config.py`.
 - Prompt text is fixed in `source/prompts.py` and is shared across all 18 scene/level/test-type combinations.
-- Existing legacy datasets and results are not modified. In particular, `visionrecbench_robust_v1`, `visionrecbench_robust_v3`, `visionrecbench_factorial_v4`, `visionrecbench_diverse_v5`, and `visionrecbench_diverse_v6` represent earlier experimental designs or evidence layouts and should not be combined with `visuoself_diverse_v7`.
 - A change to scene physics, sampling, or evidence construction should produce a newly named frozen dataset rather than overwriting an existing one. A prompt or decoding change must increment the evaluation protocol version and write to a separate result directory.
 
 ## License
