@@ -463,3 +463,7 @@ These protocol directories are separate from the main run and must not be merged
 - Prompt text is fixed in `source/prompts.py` and is shared across all 18 scene/level/test-type combinations.
 - Existing legacy datasets and results are not modified. In particular, `visionrecbench_robust_v1`, `visionrecbench_robust_v3`, `visionrecbench_factorial_v4`, `visionrecbench_diverse_v5`, and `visionrecbench_diverse_v6` represent earlier experimental designs or evidence layouts and should not be combined with `visuoself_diverse_v7`.
 - A change to scene physics, sampling, or evidence construction should produce a newly named frozen dataset rather than overwriting an existing one. A prompt or decoding change must increment the evaluation protocol version and write to a separate result directory.
+
+## License
+
+This repository is released under the [MIT License](LICENSE). Third-party robot and environment USD assets used by the simulator (Franka Panda, Universal Robots UR5, and Denso Cobotta Pro 900 supplied by NVIDIA Isaac Sim) are not part of this repository and remain subject to their respective terms.
