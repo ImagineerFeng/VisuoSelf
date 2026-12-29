@@ -14,7 +14,7 @@ conda env create -f environment.yml && conda activate visuoself
 # or: python3 -m pip install -r requirements.txt
 ```
 
-2. Download the frozen datasets (or records-only archives) and saved model responses from Hugging Face into the repository root so `datasets/` and `results/` follow the layout in the root [`README.md`](../README.md):
+2. Download the frozen datasets (or the ~79 MB lightweight archives) and saved model responses from Hugging Face ([`ImagineerFeng/VisuoSelf`](https://huggingface.co/datasets/ImagineerFeng/VisuoSelf)) into the repository root so `datasets/` and `results/` follow the layout in the root [`README.md`](../README.md):
 
 ```text
 VisuoSelf/
@@ -29,7 +29,7 @@ VisuoSelf/
     realworld/ur5_real_v1/
 ```
 
-If you downloaded the compressed archives (`responses.tar.xz` and `records.tar.xz`), pass `--archives-dir <path>` to `reproduce_tables.py` to unpack them automatically.
+If you downloaded the lightweight tier (`hf download ImagineerFeng/VisuoSelf --repo-type dataset --local-dir ./hf_release --exclude "datasets_full/*"`), pass `--archives-dir ./hf_release/archives` (and optionally `--compare-dir ./hf_release/analysis_reference`) to `reproduce_tables.py` to unpack and verify automatically.
 
 ## Reproduce all tables
 

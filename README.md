@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://imagineerfeng.github.io/VisuoSelfPage/"><img src="https://img.shields.io/badge/Project-Page-2563EB?style=flat-square" alt="Project Page"></a>
   <a href="#citation"><img src="https://img.shields.io/badge/arXiv-Coming%20Soon-B31B1B?style=flat-square" alt="arXiv"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/Hugging%20Face-Dataset%20(Coming%20Soon)-FFD21E?style=flat-square" alt="Hugging Face Dataset"></a>
+  <a href="https://huggingface.co/datasets/ImagineerFeng/VisuoSelf"><img src="https://img.shields.io/badge/Hugging%20Face-Dataset-FFD21E?style=flat-square" alt="Hugging Face Dataset"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16A34A?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -106,19 +106,41 @@ python3 scripts/generate_dataset.py --plan-only
 
 #### A. Download Frozen Data & Reproduce Paper Tables Offline
 
-> **Dataset release:** The frozen simulation dataset (`visuoself_diverse_v7`, 2,592 episodes), real-robot dataset (`ur5_real_v1`, 108 episodes), and all saved model responses will be hosted on Hugging Face Datasets. Replace `<HF_REPO_ID>` once the public dataset link is live.
+> **Dataset release:** Hosted on Hugging Face Datasets at [`ImagineerFeng/VisuoSelf`](https://huggingface.co/datasets/ImagineerFeng/VisuoSelf) (MIT License; no NVIDIA Isaac Sim `.usd` assets included).
+> - `visuoself_diverse_v7` (2,592 episodes, 57,888 PNGs): `content_sha256 = fc029ec18c874fc4ed8ca518a5035781d3a52a78185a148cd04582608e27913a`
+> - `ur5_real_v1` (108 episodes, 2,412 PNGs): `content_sha256 = 5885bd9d5fcd5fe852b1fd048dfef16734dd0b8a3ffeb46d479ca0c88df86f6c`
+
+**Option 1 — Lightweight offline table reproduction (~79 MB download, no full images needed):**
 
 ```shell
-# 1. Download dataset and saved responses from Hugging Face
-pip install -U huggingface_hub
-huggingface-cli download <HF_REPO_ID> --repo-type dataset --local-dir ./hf_release
+# 1. Install Hugging Face CLI (with Xet acceleration) and download the lightweight tier
+python3 -m pip install -U "huggingface_hub[hf_xet]"
+hf download ImagineerFeng/VisuoSelf --repo-type dataset --local-dir ./hf_release \
+  --exclude "datasets_full/*"
 
-# 2. Unpack into datasets/ and results/, then validate the dataset
+# 2. Auto-unpack responses.tar.xz & records.tar.xz, reproduce all 8 steps, and verify against reference outputs
+python3 analysis/reproduce_tables.py \
+  --archives-dir ./hf_release/archives \
+  --compare-dir ./hf_release/analysis_reference
+```
+
+**Option 2 — Full image datasets (18.12 GiB, for evaluating new VLMs, full image validation, or `--verify-inputs`):**
+
+```shell
+# 1. Download the full release and verify all SHA-256 checksums
+hf download ImagineerFeng/VisuoSelf --repo-type dataset --local-dir ./hf_release
+(cd ./hf_release && shasum -a 256 -c checksums.sha256)
+
+# 2. Unpack all 5 deterministic .tar shards into datasets/
+for f in ./hf_release/datasets_full/*.tar; do tar -xf "$f"; done
+
+# 3. Validate every image checksum, schema, and nuisance-pair balance
 python3 scripts/validate_dataset.py datasets/visuoself_diverse_v7
+python3 scripts/validate_dataset.py datasets/datasets_realworld/ur5_real_v1
 
-# 3. Reproduce all paper & supplement statistics and LaTeX tables offline (no API / GPU / matplotlib)
-python3 analysis/reproduce_tables.py
-# Or pass --archives-dir ./hf_release/archives to unpack responses.tar.xz & records.tar.xz automatically
+# 4. (Optional) Unpack saved responses and recompute all multimodal input SHA-256 hashes
+tar -xf ./hf_release/archives/responses.tar.xz
+python3 analysis/reproduce_tables.py --verify-inputs
 ```
 
 Generated JSON/CSV artifacts and LaTeX tables are written to `analysis/outputs/` (see [`analysis/README.md`](analysis/README.md) for `--only`, `--verify-inputs`, and optional `--plot-figures`).
