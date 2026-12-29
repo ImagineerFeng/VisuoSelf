@@ -22,7 +22,7 @@
   <img src="assets/fig2-overview.webp" width="96%" alt="VisuoSelf benchmark overview: scenario design, dataset diversity, evaluation formats, and logic audit">
 </p>
 
-Each episode shows an 8-step motor-command trace paired with shared-workspace evidence panels (`BEFORE`, `AFTER`, `SIGNED CHANGE`) and asks for one scored answer under two matched formats:
+Each episode shows an 8-step (`S1`/`S2`) or 16-step (`S3`, 4 cycles) motor-command trace paired with shared-workspace evidence panels (`BEFORE`, `AFTER`, `SIGNED CHANGE`) and asks for one scored answer under two matched formats:
 
 - **`choice` (2 visible arms):** choose which arm is self (self appears equally often left and right).
 - **`judgment` (1 visible arm):** judge whether the visible arm is self (self and non-self are equally frequent).
@@ -263,11 +263,11 @@ VisuoSelf/
 If you find VisuoSelf useful in your research, please cite:
 
 ```bibtex
-@article{feng2026visuoself,
+@misc{feng2026visuoself,
   title   = {VisuoSelf: Embodied Self-Recognition via Visuomotor Contingencies},
   author  = {Feng, Yunfei and Li, Chunyi and Guo, Shengyu and Qing, Rui and Zhang, Jianbo and Zhang, Zicheng and Liu, Xiaohong},
-  journal = {arXiv preprint arXiv:XXXX.XXXXX},
-  year    = {2026}
+  year    = {2026},
+  note    = {Preprint}
 }
 ```
 
