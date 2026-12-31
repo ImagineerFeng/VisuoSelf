@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://imagineerfeng.github.io/VisuoSelfPage/"><img src="https://img.shields.io/badge/Project-Page-2563EB?style=flat-square" alt="Project Page"></a>
-  <a href="#citation"><img src="https://img.shields.io/badge/arXiv-Coming%20Soon-B31B1B?style=flat-square" alt="arXiv"></a>
+  <a href="https://arxiv.org/abs/2612.48206"><img src="https://img.shields.io/badge/arXiv-2612.48206-B31B1B?style=flat-square" alt="arXiv"></a>
   <a href="https://huggingface.co/datasets/ImagineerFeng/VisuoSelf"><img src="https://img.shields.io/badge/Hugging%20Face-Dataset-FFD21E?style=flat-square" alt="Hugging Face Dataset"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16A34A?style=flat-square" alt="MIT License"></a>
 </p>
@@ -264,10 +264,13 @@ If you find VisuoSelf useful in your research, please cite:
 
 ```bibtex
 @misc{feng2026visuoself,
-  title   = {VisuoSelf: Embodied Self-Recognition via Visuomotor Contingencies},
-  author  = {Feng, Yunfei and Li, Chunyi and Guo, Shengyu and Qing, Rui and Zhang, Jianbo and Zhang, Zicheng and Liu, Xiaohong},
-  year    = {2026},
-  note    = {Preprint}
+  title         = {VisuoSelf: Embodied Self-Recognition via Visuomotor Contingencies},
+  author        = {Feng, Yunfei and Li, Chunyi and Guo, Shengyu and Qing, Rui and Zhang, Jianbo and Zhang, Zicheng and Liu, Xiaohong},
+  year          = {2026},
+  eprint        = {2612.48206},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.RO},
+  url           = {https://arxiv.org/abs/2612.48206}
 }
 ```
 
